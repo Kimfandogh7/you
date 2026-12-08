@@ -28,10 +28,18 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       MAX_RUNTIME_SECONDS: '16800'
       TGBAPI_PREFIX: ${{ github.workspace }}/.tgbapi
+      TG_BOT_STATE_DIR: ${{ github.workspace }}/.tgbot_state
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Restore bot state (playlist progress)
+        uses: actions/cache/restore@v4
+        with:
+          path: .tgbot_state
+          key: bot-state-${{ github.run_id }}
+          restore-keys: bot-state-
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -86,3 +94,10 @@ jobs:
 
       - name: Run bot
         run: bash scripts/run_bot.sh
+
+      - name: Save bot state (playlist progress)
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .tgbot_state
+          key: bot-state-${{ github.run_id }}

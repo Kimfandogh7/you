@@ -85,7 +85,12 @@ jobs:
             TS_CHAT_ID="$(sed -n '1p' trigger/test-send.txt)"
             TS_URL="$(sed -n '2p' trigger/test-send.txt)"
             TS_MODE="$(sed -n '3p' trigger/test-send.txt)"
+            TS_LIMIT="$(sed -n '4p' trigger/test-send.txt)"
           fi
           TS_MODE="${TS_MODE:-first}"
-          echo "send mode=$TS_MODE chat=$TS_CHAT_ID url=$TS_URL"
-          python scripts/send_test.py --chat-id "$TS_CHAT_ID" --url "$TS_URL" --mode "$TS_MODE"
+          echo "send mode=$TS_MODE chat=$TS_CHAT_ID url=$TS_URL limit=${TS_LIMIT:-none}"
+          if [ -n "${TS_LIMIT:-}" ]; then
+            python scripts/send_test.py --chat-id "$TS_CHAT_ID" --url "$TS_URL" --mode "$TS_MODE" --limit "$TS_LIMIT"
+          else
+            python scripts/send_test.py --chat-id "$TS_CHAT_ID" --url "$TS_URL" --mode "$TS_MODE"
+          fi

@@ -23,13 +23,20 @@ logging.basicConfig(
 )
 
 
-async def run(chat_id: int, url: str, mode: str) -> int:
+async def run(chat_id: int, url: str, mode: str, limit: int | None = None) -> int:
     app = botmod.build_app()
     async with app:
         status = await app.bot.send_message(chat_id=chat_id, text="🧪 تست: شروع...")
-        print(f"::notice::TEST start chat={chat_id} mode={mode}", flush=True)
+        print(f"::notice::TEST start chat={chat_id} mode={mode} limit={limit}", flush=True)
         if mode == "all":
-            await botmod.deliver_playlist(app.bot, chat_id, url, status=status, only_first=False)
+            entries = None
+            if limit:
+                info = await asyncio.to_thread(botmod.yt.extract, url, flat_playlist=True)
+                entries = [e for e in (info.get("entries") or []) if e][:limit]
+                print(f"::notice::TEST limited to {len(entries)} entries", flush=True)
+            await botmod.deliver_playlist(
+                app.bot, chat_id, url, status=status, only_first=False, entries=entries
+            )
         else:
             await botmod.deliver_video(app.bot, chat_id, url, status=status)
         log = logging.getLogger("send_test")
@@ -43,8 +50,10 @@ def main() -> int:
     parser.add_argument("--chat-id", type=int, required=True)
     parser.add_argument("--url", required=True)
     parser.add_argument("--mode", choices=["first", "all"], default="first")
+    parser.add_argument("--limit", type=int, default=None,
+                        help="max entries for mode=all (testing)")
     args = parser.parse_args()
-    return asyncio.run(run(args.chat_id, args.url, args.mode))
+    return asyncio.run(run(args.chat_id, args.url, args.mode, args.limit))
 
 
 if __name__ == "__main__":
