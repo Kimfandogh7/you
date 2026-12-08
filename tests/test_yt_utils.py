@@ -152,6 +152,20 @@ def test_strategies_include_tokenless_clients():
     assert names[-1] == "default"  # yt-dlp default is the last fallback
 
 
+def test_strategies_cookie_aware(tmp_path, monkeypatch):
+    cf = tmp_path / "cookies.txt"
+    cf.write_text("# Netscape\n")
+    monkeypatch.setenv("YT_COOKIES_FILE", str(cf))
+    cookie_strats = yt._strategies()
+    names = [n for n, _ in cookie_strats]
+    assert names[0] == "web_safari"  # documented combo with cookies
+    clients_used = [c for _, clients in cookie_strats for c in (clients or [])]
+    assert "tv" not in clients_used  # tv + cookies invalidates the session
+    assert "android_vr" not in clients_used
+    monkeypatch.delenv("YT_COOKIES_FILE", raising=False)
+    assert yt._strategies() == yt.STRATEGIES  # cookie-less keeps tokenless order
+
+
 def test_botcheck_error_detection():
     assert yt.is_botcheck_error("ERROR: Sign in to confirm you're not a bot")
     assert yt.is_botcheck_error("HTTP Error 403: Forbidden")

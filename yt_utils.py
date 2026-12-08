@@ -78,6 +78,25 @@ def _cookiefile() -> str | None:
     return None
 
 
+def _strategies() -> list[tuple[str, list[str] | None]]:
+    """Cookie-aware rotation order.
+
+    With a cookies file present only pair clients that authenticate the same
+    way a logged-in browser does.  yt-dlp docs: never pair cookies with
+    player_client=tv (it authenticates differently and invalidates the
+    exported session), and prefer web_safari, which is not separately
+    challenged.  Cookie-less runs keep the tokenless STRATEGIES rotation.
+    """
+    if _cookiefile():
+        return [
+            ("web_safari", ["web_safari"]),   # documented combo with cookies
+            ("web_embedded", ["web_embedded"]),  # no PO token needed
+            ("mweb", ["mweb"]),
+            ("default", None),
+        ]
+    return STRATEGIES
+
+
 def _opts(*, flat: bool = False, strategy: list[str] | None = None) -> dict:
     opts = dict(BASE_OPTS)
     if flat:
@@ -209,7 +228,7 @@ def extract(
     if strategy is not None or not rotate:
         return _run(url, download=False, flat=flat_playlist, strategy=strategy)
     last: Exception | None = None
-    for name, clients in STRATEGIES:
+    for name, clients in _strategies():
         try:
             info = _run(url, download=False, flat=flat_playlist, strategy=clients)
             if name != "default":
@@ -231,7 +250,7 @@ def download(url: str, *, strategy: list[str] | None = None) -> tuple[dict, Path
     else:
         info = None
         last: Exception | None = None
-        for name, clients in STRATEGIES:
+        for name, clients in _strategies():
             try:
                 info = _run(url, download=True, flat=False, strategy=clients)
                 if name != "default":
