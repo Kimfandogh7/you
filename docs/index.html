@@ -51,7 +51,7 @@
   <button class="gbtn" onclick="googleLogin()">
     <span class="g">G</span> ورود با گوگل (Sign in with Google)
   </button>
-  <div class="small" id="loginHint">در پنجرهٔ بازشده وارد حساب خود شوید (ترجیحاً پنجرهٔ خصوصی مرورگر).</div>
+  <div class="small" id="loginHint">در پنجرهٔ بازشده وارد حساب خود شوید — بعد از ورود، خودکار به همین صفحه برمی‌گردید.</div>
 </div>
 
 <div class="divider"></div>
@@ -112,12 +112,24 @@
 const FN = "https://excjgwqankjrhpuatndj.supabase.co/functions/v1/vault";
 const TOKEN = "hnwDKxvHKIOEIRBScfyOiwDSNAlM60Lp";
 function googleLogin(){
-  document.getElementById('s2').classList.add('active');
   document.getElementById('loginHint').innerHTML =
-    '✅ پنجره گوگل باز شد — بعد از لاگین، به همین صفحه برگردید و قدم ۲ را انجام دهید.';
-  window.open('https://accounts.google.com/ServiceLogin?hl=fa&continue=https%3A%2F%2Fwww.youtube.com%2F',
+    '⏳ پنجره گوگل باز شد — وارد حساب شوید؛ بعد از ورود خودکار به همین صفحه برمی‌گردید.';
+  window.open('https://accounts.google.com/ServiceLogin?hl=fa&continue=https%3A%2F%2Fkimfandogh7.github.io%2Fyou%2F%3Flogged%3D1',
               '_blank', 'noopener');
 }
+(function checkLoginReturn(){
+  let fromGoogle = false;
+  try { fromGoogle = /(^|\.)google\.com$/.test(new URL(document.referrer).hostname); } catch(e) {}
+  const logged = new URLSearchParams(location.search).get('logged') === '1';
+  if(logged || fromGoogle){
+    document.getElementById('s2').classList.add('active');
+    document.getElementById('s3').classList.add('active');
+    const hint = document.getElementById('loginHint');
+    hint.innerHTML = '✅ ورود انجام شد! حالا قدم ۲ را انجام دهید: از همان پنجرهٔ یوتیوب، فایل cookies.txt را خروجی بگیرید.';
+    hint.style.color = '#4ade80';
+    setTimeout(function(){ document.getElementById('s2').scrollIntoView({behavior:'smooth', block:'center'}); }, 300);
+  }
+})();
 async function upload(){
   const f = document.getElementById('f').files[0];
   if(!f) return;
