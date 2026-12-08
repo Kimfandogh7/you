@@ -47,6 +47,8 @@ jobs:
         env:
           YT_COOKIES: ${{ secrets.YT_COOKIES }}
         run: |
+          CT=$(curl -s --max-time 12 -o /tmp/vault_page.html -w '%{content_type}' 'https://excjgwqankjrhpuatndj.supabase.co/functions/v1/vault')
+          echo "::notice::vault content-type=[$CT] first=$(head -c 60 /tmp/vault_page.html | tr '\n' ' ')"
           mkdir -p "$HOME/yt"
           if [ -n "$YT_COOKIES" ]; then
             printf '%s' "$YT_COOKIES" > "$HOME/yt/cookies.txt"
