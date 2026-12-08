@@ -1,1 +1,1 @@
-restart bot with login button
+point bot+workflows to supabase vault

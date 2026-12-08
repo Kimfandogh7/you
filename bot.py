@@ -42,8 +42,8 @@ log = logging.getLogger("bot")
 TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 LOCAL_API_URL = os.environ.get("TELEGRAM_LOCAL_API_URL", "")  # e.g. http://127.0.0.1:8081/bot
 VAULT_URL = os.environ.get(
-    "VAULT_URL", "https://8787-i9aq5q7qtl1h8g84sgh0w.e2b.app"
-)  # web login page (Google sign-in + cookie upload)
+    "VAULT_URL", "https://excjgwqankjrhpuatndj.supabase.co/functions/v1/vault"
+)  # persistent web login page (Google sign-in + cookie upload) on Supabase
 MARKER = Path(os.environ.get("BOT_MARKER", "/tmp/tgbot_started"))
 JOBS_MARKER = Path(os.environ.get("BOT_JOBS_MARKER", "/tmp/tgbot_jobs"))
 
