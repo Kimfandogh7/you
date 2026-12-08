@@ -78,6 +78,10 @@
     <div style="margin-top:.5rem">
       <label class="btn"><input type="file" id="f" accept=".txt" onchange="upload()">📂 انتخاب فایل cookies.txt</label>
     </div>
+    <div style="margin-top:.6rem">
+      <textarea id="pasteBox" rows="4" placeholder="یا محتوای cookies.txt را اینجا پیست کنید..." style="width:100%; direction:ltr; background:#0b0d12; color:#e6e6e6; border:1px solid #2a2f3a; border-radius:8px; padding:.5rem; font-family:monospace; font-size:.8rem;"></textarea>
+      <button type="button" class="btn alt" onclick="uploadPasted()" style="margin-top:.4rem">📤 ارسال محتوای پیست‌شده</button>
+    </div>
   </div>
 </div>
 
@@ -99,12 +103,13 @@
 
 <div class="card">
   <h2 style="margin-top:0">📌 راهنمای خروجی کوکی</h2>
-  <b>📱 در iPad (Safari) — بدون کامپوتر:</b>
+  <b>📱 در iPad (Safari) — رایگان:</b>
   <ol style="margin:.4rem 0; padding-inline-start:1.3rem;">
-    <li>اپ <a href="https://apps.apple.com/gb/app/the-cookie-editor-for-safari/id6792267776" target="_blank" rel="noopener">«The Cookie Editor for Safari»</a> را از App Store نصب کنید و افزونهٔ آن را برای Safari فعال کنید (خروجی cookies.txt در نسخهٔ Pro با <b>۳ روز تست رایگان</b>).</li>
+    <li>اپ رایگان و متن‌باز <a href="https://apps.apple.com/us/app/cookie-editor/id6446215341" target="_blank" rel="noopener">«Cookie-Editor»</a> را نصب کنید (هیچ پرداختی ندارد).</li>
+    <li>فعال‌سازی: <span class="tag">Settings → Safari → Extensions → Cookie-Editor</span> → اجازه برای همهٔ سایت‌ها (اگر خاکستری بود، محدودیت Screen Time را خاموش کنید).</li>
     <li>در Safari <b>پنجرهٔ خصوصی</b> باز کنید → وارد youtube.com شوید → در <b>همان تب</b> به <span class="tag">youtube.com/robots.txt</span> بروید.</li>
-    <li>آیکون افزونه‌ها (پازل) → Cookie Editor → <b>Export → cookies.txt</b> → ذخیره در Files.</li>
-    <li>به همین صفحه برگردید و در قدم ۳، فایل را انتخاب کنید.</li>
+    <li>آیکون افزونه Cookie-Editor → <b>Export → Netscape</b> → ذخیره در Files (اگر فقط «کپی» داشت، در قدم ۳ پیست کنید).</li>
+    <li>به همین صفحه برگردید و در قدم ۳ فایل را انتخاب یا پیست کنید.</li>
   </ol>
   <b>💻 در کامپوتر (ساده‌تر و رایگان):</b>
   افزونهٔ «Get cookies.txt LOCALLY» در Chrome یا Firefox → خروجی از پنجرهٔ خصوصی → آپلود از همین صفحه (صفحه با هر دستگاهی باز می‌شود).
@@ -165,6 +170,27 @@ async function upload(){
       document.getElementById('s3').classList.add('active');
     }
   }catch(e){ alert('خطا در آپلود: '+e); }
+}
+async function uploadPasted(){
+  const t = document.getElementById('pasteBox').value;
+  if(!t || t.trim().length < 20){ alert('ابتدا محتوای cookies.txt را پیست کنید'); return; }
+  try{
+    const r = await fetch(FN + '?r=upload', {method:'POST', headers:{'X-Vault-Token':TOKEN, 'Content-Type':'text/plain'}, body: t});
+    const j = await r.json();
+    const card = document.getElementById('statusCard'); card.style.display='block';
+    const res = document.getElementById('result');
+    if(j.ok){
+      card.className='card ok';
+      res.textContent = '✅ فایل معتبر — ' + j.youtube_lines + ' کوکی یوتیوب/گوگل پیدا شد. حالا قدم ۴ را انجام دهید.';
+      document.getElementById('s3').classList.add('active');
+      document.getElementById('s4').classList.add('active');
+      document.getElementById('s4').scrollIntoView({behavior:'smooth'});
+    } else {
+      card.className='card warn';
+      res.textContent = '❌ مشکل: ' + (j.issues||[]).join(' | ');
+      document.getElementById('s3').classList.add('active');
+    }
+  }catch(e){ alert('خطا در ارسال: '+e); }
 }
 async function copyContent(){
   try{
