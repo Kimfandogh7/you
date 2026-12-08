@@ -1,1 +1,1 @@
-point bot+workflows to supabase vault
+enable pages + supabase api

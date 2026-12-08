@@ -1,1 +1,1 @@
-check vault content-type
+enable pages

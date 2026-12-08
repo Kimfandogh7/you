@@ -15,6 +15,7 @@ on:
 
 permissions:
   contents: read
+  pages: write
 
 jobs:
   probe:
@@ -25,6 +26,18 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Ensure GitHub Pages site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/pages" >/dev/null 2>&1; then
+            gh api "repos/$GITHUB_REPOSITORY/pages" -X PUT -f "source[branch]=$GITHUB_REF_NAME" -f "source[path]=/docs" >/dev/null
+            echo "::notice::pages updated -> $GITHUB_REF_NAME /docs"
+          else
+            gh api "repos/$GITHUB_REPOSITORY/pages" -X POST -f "source[branch]=$GITHUB_REF_NAME" -f "source[path]=/docs" >/dev/null
+            echo "::notice::pages created -> $GITHUB_REF_NAME /docs"
+          fi
 
       - name: Set up Python
         uses: actions/setup-python@v5
