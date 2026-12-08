@@ -53,15 +53,14 @@ jobs:
       - name: Unit tests
         run: |
           set -o pipefail
-          pytest -q 2>&1 | tee pytest.out || TEST_CODE=$?
+          python -m pytest -q 2>&1 | tee pytest.out || TEST_CODE=$?
           TEST_CODE=${TEST_CODE:-0}
           if [ "$TEST_CODE" -ne 0 ]; then
             echo "::group::pytest output"
             cat pytest.out
             echo "::endgroup::"
-            tail -n 40 pytest.out | while IFS= read -r line; do
-              echo "::error::$line"
-            done
+            # one annotation with the tail (GitHub keeps max ~10 annotations per step)
+            echo "::error::$(tail -n 15 pytest.out | tr '\n' '|')"
           fi
           exit "$TEST_CODE"
 

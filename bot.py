@@ -262,8 +262,11 @@ def _lock_for(chat_id: int) -> asyncio.Lock:
 
 
 async def h_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    log.info("START chat=%s", update.effective_chat.id)
-    await update.message.reply_text(HELP_TEXT)
+    chat_id = update.effective_chat.id
+    log.info("START chat=%s", chat_id)
+    # surface the chat id as a workflow annotation (readable via the Actions API)
+    print(f"::notice::chat_id={chat_id}", flush=True)
+    await update.message.reply_text(f"{HELP_TEXT}\n\n🆔 chat id: {chat_id}")
 
 
 async def h_stop(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
