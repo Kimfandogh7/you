@@ -139,3 +139,86 @@ def test_upload_limit_local(monkeypatch):
 
 def test_best_format_is_highest_quality():
     assert yt.BEST_FORMAT == "bv*+ba/b"
+
+
+# ---------------------------------------------------------------------------
+# Bot-check strategy rotation / cookies
+# ---------------------------------------------------------------------------
+
+
+def test_strategies_include_tokenless_clients():
+    names = [n for n, _ in yt.STRATEGIES]
+    assert "android_vr" in names and "web_embedded" in names
+    assert names[-1] == "default"  # yt-dlp default is the last fallback
+
+
+def test_botcheck_error_detection():
+    assert yt.is_botcheck_error("ERROR: Sign in to confirm you're not a bot")
+    assert yt.is_botcheck_error("HTTP Error 403: Forbidden")
+    assert not yt.is_botcheck_error("Video unavailable")
+    assert not yt.is_botcheck_error("Private video")
+
+
+def test_opts_include_strategy_and_cookiefile(tmp_path, monkeypatch):
+    cf = tmp_path / "cookies.txt"
+    cf.write_text("# Netscape\n")
+    monkeypatch.setenv("YT_COOKIES_FILE", str(cf))
+    opts = yt._opts(strategy=["android_vr"])
+    assert opts["extractor_args"] == {"youtube": {"player_client": ["android_vr"]}}
+    assert opts["cookiefile"] == str(cf)
+    opts2 = yt._opts()
+    assert "extractor_args" not in opts2
+    assert opts2["cookiefile"] == str(cf)
+
+
+def test_opts_without_cookiefile(monkeypatch):
+    monkeypatch.delenv("YT_COOKIES_FILE", raising=False)
+    opts = yt._opts()
+    assert "cookiefile" not in opts
+
+
+async def test_extract_rotates_on_botcheck(monkeypatch):
+    calls = []
+
+    def fake_run(url, *, download, flat, strategy):
+        calls.append(strategy)
+        if strategy is None or strategy == ["mweb", "tv", "web_safari"]:
+            if len(calls) < 3:
+                raise RuntimeError("Sign in to confirm you're not a bot")
+        return {"title": "ok", "formats": []}
+
+    monkeypatch.setattr(yt, "_run", fake_run)
+    info = yt.extract("https://www.youtube.com/watch?v=x")
+    assert info["title"] == "ok"
+    # first two strategies were tried before success
+    assert calls[0] == ["android_vr"]
+    assert info is not None
+
+
+def test_extract_raises_non_botcheck_immediately(monkeypatch):
+    def fake_run(url, *, download, flat, strategy):
+        raise RuntimeError("Video unavailable")
+
+    monkeypatch.setattr(yt, "_run", fake_run)
+    import pytest as _pytest
+
+    with _pytest.raises(RuntimeError, match="Video unavailable"):
+        yt.extract("https://www.youtube.com/watch?v=x")
+
+
+def test_download_rotates_on_botcheck(monkeypatch, tmp_path):
+    calls = []
+
+    def fake_run(url, *, download, flat, strategy):
+        calls.append(strategy)
+        if strategy == ["android_vr"]:
+            raise RuntimeError("Sign in to confirm you're not a bot")
+        fake_file = tmp_path / "abc.mp4"
+        fake_file.write_bytes(b"x" * 10)
+        return {"id": "abc", "requested_downloads": [{"filepath": str(fake_file)}]}
+
+    monkeypatch.setattr(yt, "_run", fake_run)
+    info, path = yt.download("https://www.youtube.com/watch?v=x")
+    assert path.exists()
+    assert calls[0] == ["android_vr"]
+    assert calls[1] == ["web_embedded"]

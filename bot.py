@@ -277,7 +277,8 @@ async def deliver_playlist(
         ACTIVE["next"] = i + 1
         save_state()
         if i + 1 < total:
-            await asyncio.sleep(random.uniform(2.0, 6.0))
+            # ban protection: random 5-15s pause between videos (rate limiting)
+            await asyncio.sleep(random.uniform(5.0, 15.0))
     ACTIVE = None
     save_state()
     await edit_status(status, f"✅ پلی‌لیست تمام شد — {ok_count}/{total} ویدیو ارسال شد")

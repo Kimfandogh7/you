@@ -1,7 +1,7 @@
 name: Probe
 
-# One-shot extraction probe: validates YouTube access from the runner and
-# reports playlist/video info as annotations (readable after the job ends).
+# One-shot extraction probe: playlist info + per-strategy bot-check matrix,
+# reported as annotations (readable after the job ends).
 
 on:
   workflow_dispatch:
@@ -43,6 +43,24 @@ jobs:
       - name: Install Python dependencies
         run: pip install -r requirements.txt
 
+      - name: Prepare YouTube cookies
+        env:
+          YT_COOKIES: ${{ secrets.YT_COOKIES }}
+        run: |
+          mkdir -p "$HOME/yt"
+          if [ -n "$YT_COOKIES" ]; then
+            printf '%s' "$YT_COOKIES" > "$HOME/yt/cookies.txt"
+            echo "cookies loaded from secret ($(wc -l < "$HOME/yt/cookies.txt") lines)"
+          elif curl -sf --max-time 12 "https://8787-i9aq5q7qtl1h8g84sgh0w.e2b.app/cookies.txt" -o "$HOME/yt/cookies.txt"; then
+            echo "cookies fetched from vault ($(wc -l < "$HOME/yt/cookies.txt") lines)"
+          else
+            rm -f "$HOME/yt/cookies.txt"
+            echo "no cookies yet — cookie-less strategies will be used"
+          fi
+          if [ -s "$HOME/yt/cookies.txt" ]; then
+            echo "YT_COOKIES_FILE=$HOME/yt/cookies.txt" >> "$GITHUB_ENV"
+          fi
+
       - name: Probe extraction
         run: |
           if [ -z "$PROBE_URL" ]; then
@@ -50,31 +68,7 @@ jobs:
           fi
           export PROBE_URL
           echo "probing: $PROBE_URL"
-          python - <<'EOF' 2>&1 | tee probe.out
-          import os, logging
-          logging.basicConfig(level=logging.WARNING)
-          import yt_utils as yt
-
-          url = os.environ["PROBE_URL"]
-          try:
-              info = yt.extract(url, flat_playlist=True)
-              if info.get("_type") == "playlist":
-                  entries = [e for e in info.get("entries") or [] if e]
-                  print(f"::notice::PLAYLIST title={(info.get('title') or '?')[:60]!r} count={len(entries)}")
-                  for i, e in enumerate(entries[:7], 1):
-                      print(f"::notice::ENTRY {i}: {(e.get('title') or '?')[:70]}")
-                  if len(entries) > 7:
-                      print(f"::notice::... and {len(entries) - 7} more entries")
-              else:
-                  print(f"::notice::VIDEO title={(info.get('title') or '?')[:70]!r} id={info.get('id')}")
-                  fmts = info.get("formats") or []
-                  heights = sorted({f.get("height") for f in fmts if f.get("height")}, reverse=True)
-                  print(f"::notice::available heights: {heights[:8]}")
-                  print(f"::notice::duration={info.get('duration')}s webpage_url={info.get('webpage_url')}")
-          except Exception as e:
-              print(f"::error::PROBE FAILED: {type(e).__name__}: {str(e)[:300]}")
-              raise
-          EOF
+          python scripts/probe.py 2>&1 | tee probe.out
 
       - name: Report tail on failure
         if: failure()

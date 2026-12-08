@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import logging
 import os
+import random
 import re
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -36,6 +38,61 @@ BASE_OPTS: dict = {
     "noprogress": True,
     "no_warnings": False,
 }
+
+# --- YouTube bot-check defence -------------------------------------------
+# Datacenter IPs get "Sign in to confirm you're human" on the player endpoint.
+# Strategy 1: rotate player clients that need no PO token / login (account untouched).
+# Strategy 2 (optional): cookies.txt (repo secret YT_COOKIES) — used automatically
+# when present, but only AFTER the cookie-less clients, so the account session is
+# touched as rarely as possible (ban protection).
+
+STRATEGIES: list[tuple[str, list[str] | None]] = [
+    ("android_vr", ["android_vr"]),          # no PO token, no login needed
+    ("web_embedded", ["web_embedded"]),      # no PO token (embeddable videos)
+    ("mweb_tv_safari", ["mweb", "tv", "web_safari"]),  # needs GVS token/cookies
+    ("default", None),                       # yt-dlp's own selection
+]
+
+BOTCHECK_MARKERS = (
+    "Sign in to confirm",
+    "confirm you're not a bot",
+    "confirm you’re not a bot",
+    "confirm you’re human",
+    "confirm you're human",
+    "LOGIN_REQUIRED",
+    "use --cookies",
+    "HTTP Error 403",
+    "HTTP Error 429",
+)
+
+
+def is_botcheck_error(err: object) -> bool:
+    text = str(err)
+    return any(marker in text for marker in BOTCHECK_MARKERS)
+
+
+def _cookiefile() -> str | None:
+    path = os.environ.get("YT_COOKIES_FILE", "")
+    if path and Path(path).exists():
+        return path
+    return None
+
+
+def _opts(*, flat: bool = False, strategy: list[str] | None = None) -> dict:
+    opts = dict(BASE_OPTS)
+    if flat:
+        opts.update({"extract_flat": "in_playlist", "noplaylist": False})
+    if strategy:
+        opts["extractor_args"] = {"youtube": {"player_client": strategy}}
+    cf = _cookiefile()
+    if cf:
+        opts["cookiefile"] = cf
+    return opts
+
+
+def _run(url: str, *, download: bool, flat: bool, strategy: list[str] | None) -> dict:
+    with _ydl(_opts(flat=flat, strategy=strategy)) as ydl:
+        return ydl.extract_info(url, download=download) or {}
 
 
 def is_local_mode() -> bool:
@@ -137,20 +194,57 @@ def _ydl(opts: dict):
     return YoutubeDL(opts)
 
 
-def extract(url: str, *, flat_playlist: bool = False) -> dict:
-    opts = dict(BASE_OPTS)
-    if flat_playlist:
-        opts.update({"extract_flat": "in_playlist", "noplaylist": False})
-    with _ydl(opts) as ydl:
-        info = ydl.extract_info(url, download=False)
-    return info or {}
+def extract(
+    url: str,
+    *,
+    flat_playlist: bool = False,
+    strategy: list[str] | None = None,
+    rotate: bool = True,
+) -> dict:
+    """Extract metadata (no download).
+
+    strategy=None + rotate=True -> walk STRATEGIES on bot-check errors.
+    Passing an explicit strategy pins it (used by the probe matrix).
+    """
+    if strategy is not None or not rotate:
+        return _run(url, download=False, flat=flat_playlist, strategy=strategy)
+    last: Exception | None = None
+    for name, clients in STRATEGIES:
+        try:
+            info = _run(url, download=False, flat=flat_playlist, strategy=clients)
+            if name != "default":
+                log.info("extract ok via strategy=%s", name)
+            return info
+        except Exception as e:
+            last = e
+            if not is_botcheck_error(e):
+                raise
+            log.warning("strategy %s blocked for extract: %s", name, str(e)[:160])
+            time.sleep(random.uniform(2.0, 5.0))
+    raise last if last else RuntimeError("extraction failed")
 
 
-def download(url: str) -> tuple[dict, Path]:
-    """Download at highest quality. Returns (info, file_path)."""
-    opts = dict(BASE_OPTS)
-    with _ydl(opts) as ydl:
-        info = ydl.extract_info(url, download=True) or {}
+def download(url: str, *, strategy: list[str] | None = None) -> tuple[dict, Path]:
+    """Download at highest quality with bot-check strategy rotation."""
+    if strategy is not None:
+        info = _run(url, download=True, flat=False, strategy=strategy)
+    else:
+        info = None
+        last: Exception | None = None
+        for name, clients in STRATEGIES:
+            try:
+                info = _run(url, download=True, flat=False, strategy=clients)
+                if name != "default":
+                    log.info("download ok via strategy=%s", name)
+                break
+            except Exception as e:
+                last = e
+                if not is_botcheck_error(e):
+                    raise
+                log.warning("strategy %s blocked for download: %s", name, str(e)[:160])
+                time.sleep(random.uniform(2.0, 5.0))
+        if info is None:
+            raise last if last else RuntimeError("download failed")
     path = _find_file(info)
     return info, path
 
