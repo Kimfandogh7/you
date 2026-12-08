@@ -1,1 +1,1 @@
-enable pages v2 with error capture
+xhtml header probe

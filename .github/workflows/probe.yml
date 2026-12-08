@@ -31,17 +31,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # GITHUB_TOKEN can never create a Pages site (needs administration:write,
+          # see actions/configure-pages#40) — repo owner must enable it once in
+          # Settings -> Pages. This step only reports the current state.
           set +e
           if gh api "repos/$GITHUB_REPOSITORY/pages" >/dev/null 2>&1; then
-            MODE=PUT
-            ERR=$(gh api "repos/$GITHUB_REPOSITORY/pages" -X PUT -f "source[branch]=$GITHUB_REF_NAME" -f "source[path]=/docs" 2>&1)
-            RC=$?
+            echo "::notice::pages: enabled"
           else
-            MODE=POST
-            ERR=$(gh api "repos/$GITHUB_REPOSITORY/pages" -X POST -f "source[branch]=$GITHUB_REF_NAME" -f "source[path]=/docs" 2>&1)
-            RC=$?
+            echo "::notice::pages: not enabled (manual Settings -> Pages needed)"
           fi
-          echo "::notice::pages $MODE rc=$RC :: $(printf '%s' "$ERR" | tr '\n' ' ' | cut -c1-400)"
+          HDRS=$(curl -s -D - -o /tmp/vault_page.html --max-time 12 'https://excjgwqankjrhpuatndj.supabase.co/functions/v1/vault' | tr -d '\r' | grep -iE '^(HTTP/|content-type|content-security-policy)' | tr '\n' '|')
+          echo "::notice::vault hdrs: $HDRS first=$(head -c 40 /tmp/vault_page.html | tr '\n' ' ')"
           exit 0
 
       - name: Set up Python
