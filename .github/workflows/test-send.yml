@@ -87,12 +87,12 @@ jobs:
           mkdir -p "$HOME/yt"
           if [ -n "$YT_COOKIES" ]; then
             printf '%s' "$YT_COOKIES" > "$HOME/yt/cookies.txt"
-            echo "cookies loaded from secret ($(wc -l < "$HOME/yt/cookies.txt") lines)"
+            echo "::notice::cookies: from GitHub secret YT_COOKIES ($(wc -l < "$HOME/yt/cookies.txt") lines)"
           elif curl -sf --max-time 12 "https://excjgwqankjrhpuatndj.supabase.co/functions/v1/vault?r=content" -o "$HOME/yt/cookies.txt"; then
-            echo "cookies fetched from vault ($(wc -l < "$HOME/yt/cookies.txt") lines)"
+            echo "::notice::cookies: from Supabase vault ($(wc -l < "$HOME/yt/cookies.txt") lines)"
           else
             rm -f "$HOME/yt/cookies.txt"
-            echo "no cookies yet — cookie-less strategies will be used"
+            echo "::notice::cookies: NONE — cookie-less strategies only (vault unreachable or empty)"
           fi
           if [ -s "$HOME/yt/cookies.txt" ]; then
             echo "YT_COOKIES_FILE=$HOME/yt/cookies.txt" >> "$GITHUB_ENV"
