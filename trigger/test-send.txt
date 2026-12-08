@@ -4,3 +4,4 @@ all
 2
 # e2e-vault-cookies
 # e2e-retry-clean-cookies
+# e2e-anno

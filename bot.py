@@ -193,6 +193,7 @@ async def deliver_video(
         info, path = await asyncio.to_thread(yt.download, url)
     except Exception as e:
         log.exception("download failed: %s", url)
+        print(f"::error::DOWNLOAD FAILED url={url}: {sanitize(e)}", flush=True)
         await edit_status(status, f"❌ خطا در دریافت ویدیو: {sanitize(e)}")
         return False
 
@@ -228,6 +229,7 @@ async def deliver_video(
         return True
     except Exception as e:
         log.exception("delivery failed: %s", url)
+        print(f"::error::DELIVERY FAILED url={url}: {sanitize(e)}", flush=True)
         await edit_status(status, f"❌ خطا در ارسال: {sanitize(e)}")
         return False
     finally:
@@ -251,6 +253,7 @@ async def deliver_playlist(
             info = await asyncio.to_thread(yt.extract, url, flat_playlist=True)
         except Exception as e:
             log.exception("playlist extract failed: %s", url)
+            print(f"::error::PLAYLIST EXTRACT FAILED url={url}: {sanitize(e)}", flush=True)
             await edit_status(status, f"❌ خطا در خواندن پلی‌لیست: {sanitize(e)}")
             return
         entries = [e for e in (info.get("entries") or []) if e]
