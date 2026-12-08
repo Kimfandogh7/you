@@ -96,6 +96,17 @@ jobs:
           fi
           if [ -s "$HOME/yt/cookies.txt" ]; then
             echo "YT_COOKIES_FILE=$HOME/yt/cookies.txt" >> "$GITHUB_ENV"
+            ck=$(awk -F'\t' 'NF>=7 && $1 !~ /^#/ {printf "%s=%s; ", $6, $7}' "$HOME/yt/cookies.txt")
+            eff=$(curl -s -o /dev/null -w '%{url_effective}' -L --max-time 15 \
+              -H "Cookie: $ck" \
+              -H 'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36' \
+              'https://www.youtube.com/feed/subscriptions' || true)
+            case "$eff" in
+              *ServiceLogin*|*consent*|*accounts.google.com*)
+                echo "::warning::cookies: DEAD — redirected to login ($eff)";;
+              *)
+                echo "::notice::cookies: ALIVE — feed reachable without login";;
+            esac
           fi
 
       - name: Send

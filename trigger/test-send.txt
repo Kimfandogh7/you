@@ -6,3 +6,4 @@ all
 # e2e-retry-clean-cookies
 # e2e-anno
 # e2e-websafari
+# e2e-cookie-probe
