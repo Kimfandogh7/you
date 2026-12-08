@@ -51,7 +51,8 @@
   <button class="gbtn" onclick="googleLogin()">
     <span class="g">G</span> ورود با گوگل (Sign in with Google)
   </button>
-  <div class="small" id="loginHint">در پنجرهٔ بازشده وارد حساب خود شوید — بعد از ورود، خودکار به همین صفحه برمی‌گردید.</div>
+  <div class="small" id="loginHint">اگر قبلاً وارد حساب بودید مستقیم وارد یوتیوب می‌شوید (یعنی ورود انجام شده)؛ وگرنه فرم گوگل می‌آید.</div>
+  <button type="button" class="btn" style="background:#16a34a" onclick="confirmLogin()">✅ ورود را انجام دادم — ادامه مراحل</button>
 </div>
 
 <div class="divider"></div>
@@ -113,22 +114,24 @@ const FN = "https://excjgwqankjrhpuatndj.supabase.co/functions/v1/vault";
 const TOKEN = "hnwDKxvHKIOEIRBScfyOiwDSNAlM60Lp";
 function googleLogin(){
   document.getElementById('loginHint').innerHTML =
-    '⏳ پنجره گوگل باز شد — وارد حساب شوید؛ بعد از ورود خودکار به همین صفحه برمی‌گردید.';
-  window.open('https://accounts.google.com/ServiceLogin?hl=fa&continue=https%3A%2F%2Fkimfandogh7.github.io%2Fyou%2F%3Flogged%3D1',
+    '⏳ پنجره جدید باز شد — وارد حساب شوید، بعد به همین تب برگردید و دکمه سبز را بزنید.';
+  window.open('https://accounts.google.com/ServiceLogin?hl=fa&continue=https%3A%2F%2Fwww.youtube.com%2F',
               '_blank', 'noopener');
 }
+function confirmLogin(){
+  document.getElementById('s2').classList.add('active');
+  document.getElementById('s3').classList.add('active');
+  const hint = document.getElementById('loginHint');
+  hint.innerHTML = '✅ عالی! حالا قدم ۲ را انجام دهید: فایل cookies.txt را خروجی بگیرید.';
+  hint.style.color = '#4ade80';
+  setTimeout(function(){ document.getElementById('s2').scrollIntoView({behavior:'smooth', block:'center'}); }, 200);
+}
 (function checkLoginReturn(){
-  let fromGoogle = false;
-  try { fromGoogle = /(^|\.)google\.com$/.test(new URL(document.referrer).hostname); } catch(e) {}
+  let refHost = '';
+  try { refHost = new URL(document.referrer).hostname; } catch(e) {}
+  const fromGoogle = /(^|\.)google\.com$/.test(refHost) || /(^|\.)youtube\.com$/.test(refHost);
   const logged = new URLSearchParams(location.search).get('logged') === '1';
-  if(logged || fromGoogle){
-    document.getElementById('s2').classList.add('active');
-    document.getElementById('s3').classList.add('active');
-    const hint = document.getElementById('loginHint');
-    hint.innerHTML = '✅ ورود انجام شد! حالا قدم ۲ را انجام دهید: از همان پنجرهٔ یوتیوب، فایل cookies.txt را خروجی بگیرید.';
-    hint.style.color = '#4ade80';
-    setTimeout(function(){ document.getElementById('s2').scrollIntoView({behavior:'smooth', block:'center'}); }, 300);
-  }
+  if(logged || fromGoogle){ confirmLogin(); }
 })();
 async function upload(){
   const f = document.getElementById('f').files[0];
