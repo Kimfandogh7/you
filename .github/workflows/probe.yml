@@ -1,0 +1,73 @@
+name: Probe
+
+# One-shot extraction probe: validates YouTube access from the runner and
+# reports playlist/video info as annotations (readable after the job ends).
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: 'YouTube URL to probe'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PROBE_URL: ${{ inputs.url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Probe extraction
+        run: |
+          python - <<'EOF' 2>&1 | tee probe.out
+          import os, logging
+          logging.basicConfig(level=logging.WARNING)
+          import yt_utils as yt
+
+          url = os.environ["PROBE_URL"]
+          try:
+              info = yt.extract(url, flat_playlist=True)
+              if info.get("_type") == "playlist":
+                  entries = [e for e in info.get("entries") or [] if e]
+                  print(f"::notice::PLAYLIST title={(info.get('title') or '?')[:60]!r} count={len(entries)}")
+                  for i, e in enumerate(entries[:7], 1):
+                      print(f"::notice::ENTRY {i}: {(e.get('title') or '?')[:70]}")
+                  if len(entries) > 7:
+                      print(f"::notice::... and {len(entries) - 7} more entries")
+              else:
+                  print(f"::notice::VIDEO title={(info.get('title') or '?')[:70]!r} id={info.get('id')}")
+                  fmts = info.get("formats") or []
+                  heights = sorted({f.get("height") for f in fmts if f.get("height")}, reverse=True)
+                  print(f"::notice::available heights: {heights[:8]}")
+                  print(f"::notice::duration={info.get('duration')}s webpage_url={info.get('webpage_url')}")
+          except Exception as e:
+              print(f"::error::PROBE FAILED: {type(e).__name__}: {str(e)[:300]}")
+              raise
+          EOF
+
+      - name: Report tail on failure
+        if: failure()
+        run: tail -n 15 probe.out | tr '\n' '|' | sed 's/^/::error::/'
