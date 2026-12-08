@@ -9,6 +9,9 @@ on:
       url:
         description: 'YouTube URL to probe'
         required: true
+  push:
+    paths:
+      - 'trigger/probe.txt'
 
 permissions:
   contents: read
@@ -42,6 +45,11 @@ jobs:
 
       - name: Probe extraction
         run: |
+          if [ -z "$PROBE_URL" ]; then
+            PROBE_URL="$(cat trigger/probe.txt)"
+          fi
+          export PROBE_URL
+          echo "probing: $PROBE_URL"
           python - <<'EOF' 2>&1 | tee probe.out
           import os, logging
           logging.basicConfig(level=logging.WARNING)
