@@ -100,7 +100,7 @@ async def edit_status(status, text: str) -> None:
 # ---------------------------------------------------------------------------
 
 
-async def send_video_file(bot, chat_id: int, path: Path) -> None:
+async def send_video_file(bot, chat_id: int, path: Path) -> int:
     """Send the file as a streaming video; fall back to document if Telegram rejects it."""
     kwargs = dict(
         read_timeout=3600,
@@ -109,16 +109,18 @@ async def send_video_file(bot, chat_id: int, path: Path) -> None:
         supports_streaming=True,
     )
     try:
-        await bot.send_video(chat_id=chat_id, video=path, **kwargs)
+        msg = await bot.send_video(chat_id=chat_id, video=path, **kwargs)
+        return msg.message_id
     except Exception as e:
         log.warning("send_video failed (%s); sending as document", sanitize(e))
-        await bot.send_document(
+        msg = await bot.send_document(
             chat_id=chat_id,
             document=path,
             read_timeout=3600,
             write_timeout=3600,
             connect_timeout=60,
         )
+        return msg.message_id
 
 
 async def deliver_video(
@@ -160,17 +162,21 @@ async def deliver_video(
         await bot.send_chat_action(chat_id=chat_id, action=ChatAction.UPLOAD_PHOTO)
         photo = await yt.fetch_thumbnail(yt.pick_thumbnail(info))
         if photo:
-            await bot.send_photo(chat_id=chat_id, photo=photo, caption=caption)
+            msg = await bot.send_photo(chat_id=chat_id, photo=photo, caption=caption)
         else:
-            await bot.send_message(chat_id=chat_id, text=caption)
+            msg = await bot.send_message(chat_id=chat_id, text=caption)
+        print(f"::notice::PHOTO sent chat={chat_id} msg={msg.message_id} title={title[:50]!r}",
+              flush=True)
 
         # 2) the video file itself
         await edit_status(status, f"⬇️ «{title[:60]}» دانلود شد — در حال ارسال...")
         path, compressed = await asyncio.to_thread(yt.ensure_ready, path)
         size_mb = yt.file_size(path) / (1024 * 1024)
         await bot.send_chat_action(chat_id=chat_id, action=ChatAction.UPLOAD_VIDEO)
-        await send_video_file(bot, chat_id, path)
+        vmsg = await send_video_file(bot, chat_id, path)
         note = "کیفیت فشرده‌شده (محدودیت ۵۰ مگابایت)" if compressed else "کیفیت اصلی"
+        print(f"::notice::VIDEO sent chat={chat_id} msg={vmsg} size={size_mb:.1f}MB "
+              f"compressed={compressed} title={title[:50]!r}", flush=True)
         await edit_status(status, f"✅ ارسال شد — {size_mb:.1f} MB — {note}\n🎬 {title}")
         return True
     except Exception as e:

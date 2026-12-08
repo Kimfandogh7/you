@@ -27,12 +27,14 @@ async def run(chat_id: int, url: str, mode: str) -> int:
     app = botmod.build_app()
     async with app:
         status = await app.bot.send_message(chat_id=chat_id, text="🧪 تست: شروع...")
+        print(f"::notice::TEST start chat={chat_id} mode={mode}", flush=True)
         if mode == "all":
             await botmod.deliver_playlist(app.bot, chat_id, url, status=status, only_first=False)
         else:
             await botmod.deliver_video(app.bot, chat_id, url, status=status)
         log = logging.getLogger("send_test")
         log.info("TEST SEND DONE chat=%s mode=%s", chat_id, mode)
+        print(f"::notice::TEST DONE chat={chat_id} mode={mode}", flush=True)
     return 0
 
 
