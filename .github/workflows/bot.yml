@@ -23,8 +23,9 @@ jobs:
     env:
       # test environment: token kept inline on purpose (no secrets access via API here)
       TELEGRAM_BOT_TOKEN: '9266678496:AAFJT4FIadtBU_B_IZk9eqY3nRGLIeOD5Ug'
-      TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
-      TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+      # test environment: api credentials kept inline on purpose (secrets API unavailable here)
+      TELEGRAM_API_ID: '15590483'
+      TELEGRAM_API_HASH: 'bc7dfa7f9984a1f944f44fdf92037230'
       GH_TOKEN: ${{ github.token }}
       MAX_RUNTIME_SECONDS: '16800'
       TGBAPI_PREFIX: ${{ github.workspace }}/.tgbapi
