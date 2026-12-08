@@ -1,0 +1,80 @@
+name: Test Send
+
+# One-shot direct delivery test (no polling): sends a video/playlist straight
+# to a chat id so the pipeline can be verified end-to-end.
+
+on:
+  workflow_dispatch:
+    inputs:
+      chat_id:
+        description: 'Telegram chat id (from the bot log: MSG chat=...)'
+        required: true
+      url:
+        description: 'Video or playlist URL'
+        required: true
+      mode:
+        description: 'first = single video, all = whole playlist one-by-one'
+        type: choice
+        options: [first, all]
+        default: first
+
+permissions:
+  contents: read
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+      TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+      TGBAPI_PREFIX: ${{ github.workspace }}/.tgbapi
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Check local Bot API build
+        if: env.TELEGRAM_API_ID != ''
+        id: tgbapi_cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.TGBAPI_PREFIX }}
+          key: tgbapi-${{ runner.os }}-${{ hashFiles('scripts/build_local_api.sh') }}
+
+      - name: Build local Bot API server
+        if: env.TELEGRAM_API_ID != '' && steps.tgbapi_cache.outputs.cache-hit != 'true'
+        run: bash scripts/build_local_api.sh
+
+      - name: Start local Bot API server
+        if: env.TELEGRAM_API_ID != ''
+        run: bash scripts/start_local_api.sh
+
+      - name: Point bot at local server
+        if: env.TELEGRAM_API_ID != ''
+        run: echo "TELEGRAM_LOCAL_API_URL=http://127.0.0.1:8081/bot" >> "$GITHUB_ENV"
+
+      - name: Send
+        run: >
+          python scripts/send_test.py
+          --chat-id "${{ inputs.chat_id }}"
+          --url "${{ inputs.url }}"
+          --mode "${{ inputs.mode }}"

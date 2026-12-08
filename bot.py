@@ -1,0 +1,441 @@
+"""Telegram bot: sends YouTube videos/playlists at highest available quality.
+
+Flow per the requirements:
+  * single video link  -> thumbnail image with caption (name + link), then the video file
+  * playlist link      -> playlist card with buttons: send whole playlist one-by-one, or first video
+  * each playlist item -> thumbnail with caption (name + link), then the video file
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import random
+import signal
+import sys
+import time
+from pathlib import Path
+
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram.constants import ChatAction
+from telegram.ext import (
+    Application,
+    ApplicationBuilder,
+    CallbackQueryHandler,
+    CommandHandler,
+    ContextTypes,
+    MessageHandler,
+    filters,
+)
+
+import yt_utils as yt
+
+logging.basicConfig(
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    level=logging.INFO,
+    stream=sys.stdout,
+)
+log = logging.getLogger("bot")
+
+TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+LOCAL_API_URL = os.environ.get("TELEGRAM_LOCAL_API_URL", "")  # e.g. http://127.0.0.1:8081/bot
+MARKER = Path(os.environ.get("BOT_MARKER", "/tmp/tgbot_started"))
+JOBS_MARKER = Path(os.environ.get("BOT_JOBS_MARKER", "/tmp/tgbot_jobs"))
+
+# (chat_id, card_message_id) -> {"url": str, "entries": list|None}
+PENDING: dict[tuple[int, int], dict] = {}
+# chats with an active stop request
+STOP_CHATS: set[int] = set()
+# one delivery job at a time per chat
+LOCKS: dict[int, asyncio.Lock] = {}
+
+HELP_TEXT = (
+    "سلام! 👋\n"
+    "لینک ویدیو یا پلی‌لیست یوتیوب بفرست تا با بالاترین کیفیت موجود برات بفرستم.\n\n"
+    "🎬 ویدیو: اول عکس با اسم و لینک، بعد خود ویدیو\n"
+    "📚 پلی‌لیست: گزینه «کل پلی‌لیست» (دونه‌دونه) یا «ویدیوی اول» رو بزن\n"
+    "⏹ /stop — توقف ارسال در حال انجام"
+)
+
+
+def sanitize(text: str) -> str:
+    text = str(text or "")
+    if TOKEN:
+        text = text.replace(TOKEN, "***")
+    return text[:400]
+
+
+def video_caption(title: str, url: str, index: int | None = None, total: int | None = None) -> str:
+    title = (title or "ویدیو").strip()[:800]
+    prefix = f"🎬 {index}/{total} — " if index and total else "🎬 "
+    return f"{prefix}{title}\n🔗 {url}"
+
+
+def playlist_caption(title: str, url: str, count: int) -> str:
+    title = (title or "پلی‌لیست").strip()[:800]
+    return f"📚 {title}\n🔗 {url}\n🎬 {count} ویدیو\n\nیک گزینه را بزنید:"
+
+
+def playlist_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        [
+            [InlineKeyboardButton("📚 ارسال کل پلی‌لیست (دونه‌دونه)", callback_data="all")],
+            [InlineKeyboardButton("🎬 ارسال ویدیوی اول", callback_data="first")],
+        ]
+    )
+
+
+async def edit_status(status, text: str) -> None:
+    if status is None:
+        return
+    try:
+        await status.edit_text(text)
+    except Exception as e:
+        log.debug("status edit failed: %s", e)
+
+
+# ---------------------------------------------------------------------------
+# Delivery
+# ---------------------------------------------------------------------------
+
+
+async def send_video_file(bot, chat_id: int, path: Path) -> None:
+    """Send the file as a streaming video; fall back to document if Telegram rejects it."""
+    kwargs = dict(
+        read_timeout=3600,
+        write_timeout=3600,
+        connect_timeout=60,
+        supports_streaming=True,
+    )
+    try:
+        await bot.send_video(chat_id=chat_id, video=path, **kwargs)
+    except Exception as e:
+        log.warning("send_video failed (%s); sending as document", sanitize(e))
+        await bot.send_document(
+            chat_id=chat_id,
+            document=path,
+            read_timeout=3600,
+            write_timeout=3600,
+            connect_timeout=60,
+        )
+
+
+async def deliver_video(
+    bot,
+    chat_id: int,
+    url: str,
+    *,
+    status=None,
+    index: int | None = None,
+    total: int | None = None,
+) -> bool:
+    """Download one video, send thumbnail+caption first, then the video file.
+
+    Returns False when stopped or failed.
+    """
+    if chat_id in STOP_CHATS:
+        return False
+    await edit_status(
+        status,
+        f"⏳ دریافت ویدیو{f' {index}/{total}' if index and total else ''}...",
+    )
+    try:
+        info, path = await asyncio.to_thread(yt.download, url)
+    except Exception as e:
+        log.exception("download failed: %s", url)
+        await edit_status(status, f"❌ خطا در دریافت ویدیو: {sanitize(e)}")
+        return False
+
+    title = (info.get("title") or "ویدیو").strip()
+    vid_url = info.get("webpage_url") or url
+    caption = video_caption(title, vid_url, index, total)
+
+    try:
+        if chat_id in STOP_CHATS:
+            yt.cleanup(path)
+            return False
+
+        # 1) thumbnail with caption (name + link)
+        await bot.send_chat_action(chat_id=chat_id, action=ChatAction.UPLOAD_PHOTO)
+        photo = await yt.fetch_thumbnail(yt.pick_thumbnail(info))
+        if photo:
+            await bot.send_photo(chat_id=chat_id, photo=photo, caption=caption)
+        else:
+            await bot.send_message(chat_id=chat_id, text=caption)
+
+        # 2) the video file itself
+        await edit_status(status, f"⬇️ «{title[:60]}» دانلود شد — در حال ارسال...")
+        path, compressed = await asyncio.to_thread(yt.ensure_ready, path)
+        size_mb = yt.file_size(path) / (1024 * 1024)
+        await bot.send_chat_action(chat_id=chat_id, action=ChatAction.UPLOAD_VIDEO)
+        await send_video_file(bot, chat_id, path)
+        note = "کیفیت فشرده‌شده (محدودیت ۵۰ مگابایت)" if compressed else "کیفیت اصلی"
+        await edit_status(status, f"✅ ارسال شد — {size_mb:.1f} MB — {note}\n🎬 {title}")
+        return True
+    except Exception as e:
+        log.exception("delivery failed: %s", url)
+        await edit_status(status, f"❌ خطا در ارسال: {sanitize(e)}")
+        return False
+    finally:
+        yt.cleanup(path)
+
+
+async def deliver_playlist(
+    bot,
+    chat_id: int,
+    url: str,
+    *,
+    status=None,
+    only_first: bool = False,
+    entries: list | None = None,
+) -> None:
+    if entries is None:
+        await edit_status(status, "📚 دریافت لیست ویدیوها...")
+        try:
+            info = await asyncio.to_thread(yt.extract, url, flat_playlist=True)
+        except Exception as e:
+            log.exception("playlist extract failed: %s", url)
+            await edit_status(status, f"❌ خطا در خواندن پلی‌لیست: {sanitize(e)}")
+            return
+        entries = [e for e in (info.get("entries") or []) if e]
+    if not entries:
+        await edit_status(status, "❌ پلی‌لیست خالی است")
+        return
+
+    total = len(entries)
+    if only_first:
+        await deliver_video(bot, chat_id, yt.entry_url(entries[0]) or url, status=status)
+        return
+
+    STOP_CHATS.discard(chat_id)
+    ok_count = 0
+    for i, entry in enumerate(entries, 1):
+        if chat_id in STOP_CHATS:
+            await edit_status(status, f"⏹ متوقف شد — {ok_count}/{total} ارسال شد")
+            return
+        entry_u = yt.entry_url(entry)
+        if not entry_u:
+            continue
+        await edit_status(status, f"📚 پیشرفت: {i}/{total} — در حال ارسال...")
+        done = await deliver_video(bot, chat_id, entry_u, status=status, index=i, total=total)
+        if done:
+            ok_count += 1
+        if i < total:
+            await asyncio.sleep(random.uniform(2.0, 6.0))
+    await edit_status(status, f"✅ پلی‌لیست تمام شد — {ok_count}/{total} ویدیو ارسال شد")
+
+
+async def send_playlist_card(bot, chat_id: int, url: str, *, status=None) -> None:
+    """Playlist card: thumbnail + caption (name, link, count) + option buttons."""
+    await edit_status(status, "📚 دریافت اطلاعات پلی‌لیست...")
+    info = await asyncio.to_thread(yt.extract, url, flat_playlist=True)
+    entries = [e for e in (info.get("entries") or []) if e]
+    title = info.get("title") or "پلی‌لیست"
+    caption = playlist_caption(title, url, len(entries))
+    photo = await yt.fetch_thumbnail(yt.playlist_thumbnail(info, entries))
+    if photo:
+        sent = await bot.send_photo(
+            chat_id=chat_id, photo=photo, caption=caption, reply_markup=playlist_keyboard()
+        )
+    else:
+        sent = await bot.send_message(
+            chat_id=chat_id, text=caption, reply_markup=playlist_keyboard()
+        )
+    PENDING[(chat_id, sent.message_id)] = {"url": url, "entries": entries}
+    if status is not None:
+        try:
+            await status.delete()
+        except Exception:
+            pass
+
+
+# ---------------------------------------------------------------------------
+# Handlers
+# ---------------------------------------------------------------------------
+
+
+def _lock_for(chat_id: int) -> asyncio.Lock:
+    if chat_id not in LOCKS:
+        LOCKS[chat_id] = asyncio.Lock()
+    return LOCKS[chat_id]
+
+
+async def h_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    log.info("START chat=%s", update.effective_chat.id)
+    await update.message.reply_text(HELP_TEXT)
+
+
+async def h_stop(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    chat_id = update.effective_chat.id
+    STOP_CHATS.add(chat_id)
+    log.info("STOP requested chat=%s", chat_id)
+    await update.message.reply_text("⏹ توقف شد.")
+
+
+async def h_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    message = update.message
+    chat_id = update.effective_chat.id
+    text = (message.text or "").strip()
+    log.info("MSG chat=%s: %s", chat_id, text[:120])
+
+    if not yt.looks_like_url(text):
+        await message.reply_text("لینک ویدیو یا پلی‌لیست بفرستید 🎬")
+        return
+
+    async with _lock_for(chat_id):
+        STOP_CHATS.discard(chat_id)
+        status = await message.reply_text("⏳ دریافت اطلاعات...")
+        kind = yt.classify_url(text)
+        try:
+            if kind == "playlist":
+                await send_playlist_card(context.bot, chat_id, text, status=status)
+                return
+            if kind is None:
+                # unknown site: probe flat to see whether it is a playlist
+                info = await asyncio.to_thread(yt.extract, text, flat_playlist=True)
+                if info.get("_type") == "playlist":
+                    entries = [e for e in (info.get("entries") or []) if e]
+                    title = info.get("title") or "پلی‌لیست"
+                    caption = playlist_caption(title, text, len(entries))
+                    photo = await yt.fetch_thumbnail(yt.playlist_thumbnail(info, entries))
+                    if photo:
+                        sent = await context.bot.send_photo(
+                            chat_id=chat_id, photo=photo, caption=caption,
+                            reply_markup=playlist_keyboard(),
+                        )
+                    else:
+                        sent = await context.bot.send_message(
+                            chat_id=chat_id, text=caption,
+                            reply_markup=playlist_keyboard(),
+                        )
+                    PENDING[(chat_id, sent.message_id)] = {"url": text, "entries": entries}
+                    try:
+                        await status.delete()
+                    except Exception:
+                        pass
+                    return
+                # single video on a generic site -> continue with download below
+            await deliver_video(context.bot, chat_id, text, status=status)
+        except Exception as e:
+            log.exception("handle failed: %s", text)
+            await edit_status(status, f"❌ خطا: {sanitize(e)}")
+
+
+async def h_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    chat_id = update.effective_chat.id
+    data = (query.data or "").strip()
+    key = (chat_id, query.message.message_id if query.message else -1)
+    pending = PENDING.get(key)
+    log.info("CALLBACK chat=%s data=%s pending=%s", chat_id, data, bool(pending))
+
+    if pending is None:
+        await query.answer("⌛ درخواست منقضی شده — لینک را دوباره بفرستید.", show_alert=True)
+        return
+    if data not in ("all", "first"):
+        await query.answer()
+        return
+    if _lock_for(chat_id).locked():
+        await query.answer("⏳ در حال ارسال قبلی هستم…", show_alert=True)
+        return
+
+    await query.answer("شروع شد ✅")
+    async with _lock_for(chat_id):
+        STOP_CHATS.discard(chat_id)
+        status = await context.bot.send_message(
+            chat_id=chat_id, text="📚 آماده‌سازی..." if data == "all" else "🎬 آماده‌سازی..."
+        )
+        try:
+            await deliver_playlist(
+                context.bot,
+                chat_id,
+                pending["url"],
+                status=status,
+                only_first=(data == "first"),
+                entries=pending.get("entries"),
+            )
+        except Exception as e:
+            log.exception("callback delivery failed")
+            await edit_status(status, f"❌ خطا: {sanitize(e)}")
+
+
+async def h_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
+    log.error("Unhandled error", exc_info=context.error)
+
+
+# ---------------------------------------------------------------------------
+# Application / main loop
+# ---------------------------------------------------------------------------
+
+
+def build_app() -> Application:
+    if not TOKEN:
+        raise RuntimeError("TELEGRAM_BOT_TOKEN is not set")
+    builder = (
+        ApplicationBuilder()
+        .token(TOKEN)
+        .concurrent_updates(10)
+        .read_timeout(120)
+        .write_timeout(3600)
+        .media_write_timeout(3600)
+        .connect_timeout(60)
+        .pool_timeout(60)
+        .get_updates_read_timeout(30)
+    )
+    if LOCAL_API_URL:
+        builder = (
+            builder
+            .base_url(LOCAL_API_URL)
+            .base_file_url(LOCAL_API_URL.replace("/bot", "/file/bot"))
+            .local_mode(True)
+        )
+        log.info("using local Bot API server: %s", LOCAL_API_URL)
+    else:
+        log.info("using cloud Bot API (50 MB upload limit)")
+    app = builder.build()
+    app.add_handler(CommandHandler(["start", "help"], h_start))
+    app.add_handler(CommandHandler("stop", h_stop))
+    app.add_handler(CallbackQueryHandler(h_callback))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, h_text))
+    app.add_error_handler(h_error)
+    return app
+
+
+async def run() -> None:
+    app = build_app()
+    stop_event = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        try:
+            loop.add_signal_handler(sig, stop_event.set)
+        except NotImplementedError:
+            pass
+
+    async with app:
+        await app.start()
+        await app.updater.start_polling(
+            drop_pending_updates=False, allowed_updates=Update.ALL_TYPES
+        )
+        me = await app.bot.get_me()
+        MARKER.touch()
+        JOBS_MARKER.touch()
+        log.info("BOT ONLINE as @%s (id=%s)", me.username, me.id)
+        await stop_event.wait()
+        log.info("shutdown requested; finishing current work...")
+        await app.updater.stop()
+        await app.stop()
+    log.info("bot stopped cleanly")
+
+
+def main() -> None:
+    started = time.time()
+    try:
+        asyncio.run(run())
+    except KeyboardInterrupt:
+        pass
+    log.info("exited after %.0fs", time.time() - started)
+
+
+if __name__ == "__main__":
+    main()

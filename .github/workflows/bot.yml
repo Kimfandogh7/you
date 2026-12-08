@@ -1,0 +1,76 @@
+name: Telegram Bot
+
+on:
+  push:
+    branches: [main, 'arena/**']
+  schedule:
+    # safety net every 5 hours (only effective on the default branch)
+    - cron: '23 */5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: telegram-bot-live
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    env:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+      TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+      GH_TOKEN: ${{ github.token }}
+      MAX_RUNTIME_SECONDS: '16800'
+      TGBAPI_PREFIX: ${{ github.workspace }}/.tgbapi
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Set up Deno (JS runtime required by yt-dlp for YouTube)
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Unit tests
+        run: pytest -q
+
+      - name: Check local Bot API build
+        if: env.TELEGRAM_API_ID != ''
+        id: tgbapi_cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.TGBAPI_PREFIX }}
+          key: tgbapi-${{ runner.os }}-${{ hashFiles('scripts/build_local_api.sh') }}
+
+      - name: Build local Bot API server
+        if: env.TELEGRAM_API_ID != '' && steps.tgbapi_cache.outputs.cache-hit != 'true'
+        run: bash scripts/build_local_api.sh
+
+      - name: Start local Bot API server (2 GB uploads)
+        if: env.TELEGRAM_API_ID != ''
+        run: bash scripts/start_local_api.sh
+
+      - name: Point bot at local server
+        if: env.TELEGRAM_API_ID != ''
+        run: echo "TELEGRAM_LOCAL_API_URL=http://127.0.0.1:8081/bot" >> "$GITHUB_ENV"
+
+      - name: Run bot
+        run: bash scripts/run_bot.sh
