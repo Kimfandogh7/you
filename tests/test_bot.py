@@ -128,6 +128,26 @@ async def test_start_uses_reply_text():
     assert "لینک" in text
 
 
+async def test_start_includes_google_login_button():
+    update = make_update("/start")
+    await botmod.h_start(update, SimpleNamespace(bot=AsyncMock()))
+    markup = update.message.reply_text.await_args.kwargs.get("reply_markup")
+    assert markup is not None
+    urls = [b.url for row in markup.inline_keyboard for b in row if b.url]
+    assert botmod.VAULT_URL in urls
+    labels = [b.text for row in markup.inline_keyboard for b in row]
+    assert any("گوگل" in t for t in labels)
+
+
+async def test_login_command_opens_vault_page():
+    update = make_update("/login")
+    await botmod.h_login(update, SimpleNamespace(bot=AsyncMock()))
+    update.message.reply_text.assert_awaited_once()
+    markup = update.message.reply_text.await_args.kwargs.get("reply_markup")
+    urls = [b.url for row in markup.inline_keyboard for b in row if b.url]
+    assert botmod.VAULT_URL in urls
+
+
 async def test_stop_sets_flag():
     update = make_update("/stop")
     await botmod.h_stop(update, SimpleNamespace(bot=AsyncMock()))

@@ -1,1 +1,1 @@
-cancel all stale bot runs
+restart bot with login button

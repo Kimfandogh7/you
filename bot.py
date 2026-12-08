@@ -41,6 +41,9 @@ log = logging.getLogger("bot")
 
 TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 LOCAL_API_URL = os.environ.get("TELEGRAM_LOCAL_API_URL", "")  # e.g. http://127.0.0.1:8081/bot
+VAULT_URL = os.environ.get(
+    "VAULT_URL", "https://8787-i9aq5q7qtl1h8g84sgh0w.e2b.app"
+)  # web login page (Google sign-in + cookie upload)
 MARKER = Path(os.environ.get("BOT_MARKER", "/tmp/tgbot_started"))
 JOBS_MARKER = Path(os.environ.get("BOT_JOBS_MARKER", "/tmp/tgbot_jobs"))
 
@@ -92,8 +95,15 @@ HELP_TEXT = (
     "لینک ویدیو یا پلی‌لیست یوتیوب بفرست تا با بالاترین کیفیت موجود برات بفرستم.\n\n"
     "🎬 ویدیو: اول عکس با اسم و لینک، بعد خود ویدیو\n"
     "📚 پلی‌لیست: گزینه «کل پلی‌لیست» (دونه‌دونه) یا «ویدیوی اول» رو بزن\n"
+    "🔐 /login — صفحه ورود با گوگل (برای اتصال امن یوتیوب)\n"
     "⏹ /stop — توقف ارسال در حال انجام"
 )
+
+
+def vault_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        [[InlineKeyboardButton("🌐 ورود با گوگل", url=VAULT_URL)]]
+    )
 
 
 def sanitize(text: str) -> str:
@@ -325,7 +335,21 @@ async def h_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     log.info("START chat=%s", chat_id)
     # surface the chat id as a workflow annotation (readable via the Actions API)
     print(f"::notice::chat_id={chat_id}", flush=True)
-    await update.message.reply_text(f"{HELP_TEXT}\n\n🆔 chat id: {chat_id}")
+    await update.message.reply_text(
+        f"{HELP_TEXT}\n\n🆔 chat id: {chat_id}",
+        reply_markup=vault_keyboard(),
+    )
+
+
+async def h_login(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Open the web login page (Google sign-in + cookie upload)."""
+    log.info("LOGIN request chat=%s", update.effective_chat.id)
+    await update.message.reply_text(
+        "🔐 برای ورود با گوگل، دکمهٔ زیر را بزن:\n"
+        "صفحهٔ رسمی گوگل باز می‌شود — رمزت فقط به گوگل داده می‌شود.\n"
+        "بعد از لاگین، کوکی را در همان صفحه آپلود کن.",
+        reply_markup=vault_keyboard(),
+    )
 
 
 async def h_stop(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -458,6 +482,7 @@ def build_app() -> Application:
         log.info("using cloud Bot API (50 MB upload limit)")
     app = builder.build()
     app.add_handler(CommandHandler(["start", "help"], h_start))
+    app.add_handler(CommandHandler("login", h_login))
     app.add_handler(CommandHandler("stop", h_stop))
     app.add_handler(CallbackQueryHandler(h_callback))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, h_text))

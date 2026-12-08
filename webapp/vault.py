@@ -122,108 +122,167 @@ PAGE = """<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>اتصال امن یوتیوب — Cookie Vault</title>
+<title>ورود با گوگل — اتصال ربات</title>
 <style>
   :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
   body { font-family: Tahoma, Vazirmatn, sans-serif; background:#0f1115; color:#e6e6e6;
-         max-width: 780px; margin: 2rem auto; padding: 0 1rem; line-height: 1.9; }
-  h1 { color:#7cc4ff; font-size:1.5rem; } h2 { color:#ffd479; font-size:1.1rem; margin-top:2rem; }
-  .card { background:#171a21; border:1px solid #2a2f3a; border-radius:12px; padding:1rem 1.2rem; margin:1rem 0; }
-  .warn { border-color:#a33; background:#2a1414; } .ok { border-color:#2a6a3a; background:#12251a; }
-  button, .btn { background:#2563eb; color:#fff; border:0; border-radius:8px; padding:.6rem 1.1rem;
-                 font-size:1rem; cursor:pointer; text-decoration:none; display:inline-block; }
-  button.alt { background:#374151; } button.good { background:#16a34a; }
-  button:disabled { opacity:.5; cursor:wait; }
+         max-width: 760px; margin: 1.5rem auto; padding: 0 1rem; line-height: 1.9; }
+  h1 { color:#7cc4ff; font-size:1.45rem; text-align:center; }
+  h2 { color:#ffd479; font-size:1.05rem; margin-top:1.6rem; }
+  .card { background:#171a21; border:1px solid #2a2f3a; border-radius:14px; padding:1rem 1.2rem; margin:.9rem 0; }
+  .warn { border-color:#a33; background:#2a1414; }
+  .ok { border-color:#2a6a3a; background:#12251a; }
+  .stepbox { display:flex; gap:.8rem; align-items:flex-start; }
+  .gbtn { display:flex; align-items:center; gap:.7rem; background:#fff; color:#1f1f1f; border:0;
+          border-radius:10px; padding:.75rem 1.4rem; font-size:1.05rem; font-weight:bold;
+          cursor:pointer; width:100%; justify-content:center; font-family:inherit; }
+  .gbtn:hover { background:#f1f3f4; }
+  .gbtn .g { color:#4285F4; font-size:1.3rem; }
+  .btn { background:#2563eb; color:#fff; border:0; border-radius:8px; padding:.6rem 1.1rem;
+         font-size:1rem; cursor:pointer; text-decoration:none; display:inline-block; font-family:inherit; }
+  .btn.alt { background:#374151; } .btn.good { background:#16a34a; }
   input[type=file] { display:none; }
   .mono { direction:ltr; text-align:left; font-family:monospace; font-size:.85rem; background:#0b0d12;
           padding:.6rem; border-radius:8px; overflow:auto; white-space:pre-wrap; word-break:break-all; }
-  .step { display:flex; gap:.7rem; align-items:flex-start; margin:.6rem 0; }
+  .step { display:flex; gap:.7rem; align-items:flex-start; margin:.7rem 0; opacity:.55; transition:opacity .3s; }
+  .step.active { opacity:1; }
   .num { background:#2563eb; color:#fff; border-radius:50%; width:1.7rem; height:1.7rem; flex:none;
-         display:flex; align-items:center; justify-content:center; font-size:.9rem; margin-top:.2rem; }
+         display:flex; align-items:center; justify-content:center; font-size:.9rem; margin-top:.25rem; }
+  .step.active .num { background:#16a34a; }
   #result { white-space:pre-wrap; }
   a { color:#7cc4ff; }
   .small { font-size:.85rem; color:#9aa3b2; }
+  .center { text-align:center; }
+  .divider { height:1px; background:#2a2f3a; margin:1.2rem 0; }
+  .tag { display:inline-block; background:#2563eb; color:#fff; border-radius:6px; padding:.05rem .5rem;
+         font-size:.85rem; margin:0 .15rem; }
 </style>
 </head>
 <body>
-<h1>🔐 اتصال امن یوتیوب به ربات</h1>
-<div class="card warn">
-  ⚠️ <b>important:</b> رمز عبور گوگل را <b>هرگز</b> اینجا یا در هیچ سایتی جز google.com وارد نکنید.
-  این صفحه فقط <b>فایل کوکی</b> می‌پذیرد. لاگین واقعی فقط در سایت خود یوتیوب انجام می‌شود.
+
+<h1>🔐 ورود و اتصال امن ربات به یوتیوب</h1>
+
+<div class="card warn center">
+  رمز عبور گوگل را <b>هرگز</b> در این صفحه یا هیچ سایتی جز google.com وارد نکنید.<br>
+  <span class="small">دکمه زیر صفحهٔ <b>رسمی گوگل</b> را باز می‌کند — رمز فقط به گوگل داده می‌شود؛ این صفحه اصلاً آن را نمی‌بیند.</span>
 </div>
 
-<h2>مراحل (یک بار انجام می‌شود)</h2>
-<div class="step"><div class="num">۱</div><div>
-  در مرورگر خود (ترجیحاً <b>پنجره خصوصی/Incognito</b>) وارد یوتیوب شوید:
-  <a href="https://www.youtube.com/" target="_blank" rel="noopener">youtube.com</a> ← Sign in
-  <div class="small">پنجره خصوصی باعث می‌شود یوتیوب کوکی‌های شما را کمتر بچرخاند (دوام بیشتر).</div>
-</div></div>
-<div class="step"><div class="num">۲</div><div>
-  با افزونهٔ خروجی کوکی (مثلاً «Get cookies.txt LOCALLY» برای Chrome/Firefox)
-  از همان پنجره، فایل <span class="mono" style="display:inline;padding:.1rem .3rem">cookies.txt</span> را خروجی بگیرید.
-</div></div>
-<div class="step"><div class="num">۳</div><div>
-  فایل را اینجا آپلود کنید تا بررسی شود:
-  <div style="margin-top:.5rem">
-    <label class="btn"><input type="file" id="f" accept=".txt" onchange="upload()">📂 انتخاب فایل cookies.txt</label>
+<div class="card center stepbox" style="flex-direction:column; gap:.8rem;">
+  <div style="width:100%"><b>قدم ۱ — ورود با گوگل:</b></div>
+  <button class="gbtn" onclick="googleLogin()">
+    <span class="g">G</span> ورود با گوگل (Sign in with Google)
+  </button>
+  <div class="small" id="loginHint">در پنجرهٔ بازشده وارد حساب خود شوید (ترجیحاً پنجرهٔ خصوصی مرورگر).</div>
+</div>
+
+<div class="divider"></div>
+
+<h2>مراحل تکمیل اتصال</h2>
+
+<div class="step active" id="s1">
+  <div class="num">۱</div>
+  <div>با دکمهٔ بالا وارد یوتیوب/گوگل شوید و مطمئن شوید در youtube.com لاگین هستید.</div>
+</div>
+
+<div class="step" id="s2">
+  <div class="num">۲</div>
+  <div>
+    از همان پنجره، با افزونهٔ «Get cookies.txt LOCALLY» (Chrome/Firefox) فایل
+    <span class="mono" style="display:inline;padding:.1rem .3rem">cookies.txt</span> را خروجی بگیرید.
+    <div class="small">خروجی از پنجرهٔ خصوصی = دوام بیشتر کوکی (یوتیوب کمتر می‌چرخاند).</div>
   </div>
-</div></div>
-<div class="step"><div class="num">۴</div><div>
-  محتوا را کپی کنید و در تنظیمات مخزن گیت‌هاب به عنوان Secret بگذارید:
-  <div style="margin:.5rem 0">
-    <button class="alt" onclick="copyContent()">📋 کپی محتوای cookies.txt</button>
-    <a class="btn" style="background:#374151" href="https://github.com/Kimfandogh7/you/settings/secrets/actions" target="_blank" rel="noopener">opens GitHub Secrets ↗</a>
+</div>
+
+<div class="step" id="s3">
+  <div class="num">۳</div>
+  <div>
+    فایل را آپلود کنید تا بررسی شود:
+    <div style="margin-top:.5rem">
+      <label class="btn"><input type="file" id="f" accept=".txt" onchange="upload()">📂 انتخاب فایل cookies.txt</label>
+    </div>
   </div>
-  <div class="small">نام Secret: <span class="mono" style="display:inline;padding:.1rem .3rem">YT_COOKIES</span> — مقدار: محتوای کپی‌شده.
-  بعد از ذخیره، ربات خودش در اجراهای بعدی از آن استفاده می‌کند (اتوماتیک).</div>
-</div></div>
+</div>
+
+<div class="step" id="s4">
+  <div class="num">۴</div>
+  <div>
+    محتوا را کپی کنید و در تنظیمات مخزن گیت‌هاب به عنوان Secret بگذارید (نام: <span class="tag">YT_COOKIES</span>):
+    <div style="margin:.5rem 0">
+      <button class="btn alt" onclick="copyContent()">📋 کپی محتوای cookies.txt</button>
+      <a class="btn alt" href="https://github.com/Kimfandogh7/you/settings/secrets/actions" target="_blank" rel="noopener">opens GitHub Secrets ↗</a>
+    </div>
+    <div class="small">بعد از ذخیرهٔ Secret، ربات در اجراهای بعدی به‌صورت خودکار از کوکی استفاده می‌کند.</div>
+  </div>
+</div>
 
 <div class="card" id="statusCard" style="display:none">
   <b>نتیجه بررسی:</b><div id="result"></div>
 </div>
 
-<h2>🛡️ چطور حساب شما محافظت می‌شود؟</h2>
+<h2>🛡️ محافظت از حساب شما</h2>
 <div class="card ok">
-  • کوکی فقط به عنوان <b>پشتیبان</b> استفاده می‌شود — اول راه‌های بدون حساب امتحان می‌شوند.<br>
-  • بین هر دانلود <b>۵ تا ۱۵ ثانیه تصادفی</b> فاصله می‌افتد؛ دانلودها همیشه <b>سریالی</b> (نه هم‌زمان).<br>
-  • حداکثر حدود ۲۰ ویدیو در ساعت — خیلی کمتر از سقف حدودی یوتیوب (≈۳۰۰/ساعت).<br>
-  • هیچ محدودیتی روی کیفیت (تا 4K) یا قابلیت‌های ربات گذاشته نمی‌شود؛ فقط برای ایمنی، نرخ ارسال آرام است.
+  • کوکی فقط <b>پشتیبان</b> است — اول راه‌های بدون حساب امتحان می‌شوند؛ حساب فقط وقتی لازم است استفاده می‌شود.<br>
+  • بین هر دانلود <b>۵ تا ۱۵ ثانیه</b> تصادفی فاصله؛ دانلودها همیشه <b>سریالی</b> (نه هم‌زمان).<br>
+  • سقف نرم حدود <b>۲۰ ویدیو در ساعت</b> — خیلی کمتر از سقف حدودی یوتیوب (≈۳۰۰/ساعت).<br>
+  • هیچ محدودیتی روی <b>کیفیت (تا 4K)</b> یا قابلیت‌های ربات نیست؛ فقط نرخ ارسال برای ایمنی آرام است.
 </div>
 
 <div class="card small" id="serverStatus">در حال بررسی وضعیت سرور…</div>
 
 <script>
 const TOKEN = "__TOKEN__";
+function googleLogin(){
+  document.getElementById('s2').classList.add('active');
+  document.getElementById('loginHint').innerHTML =
+    '✅ پنجره گوگل باز شد — بعد از لاگین، به همین صفحه برگردید و قدم ۲ را انجام دهید.';
+  window.open('https://accounts.google.com/ServiceLogin?hl=fa&continue=https%3A%2F%2Fwww.youtube.com%2F',
+              '_blank', 'noopener');
+}
 async function upload(){
   const f = document.getElementById('f').files[0];
   if(!f) return;
-  const btn = event.target.closest('label'); if(btn) btn.style.opacity=.5;
   try{
     const r = await fetch('/upload', {method:'POST', headers:{'X-Vault-Token':TOKEN}, body: await f.arrayBuffer()});
     const j = await r.json();
     const card = document.getElementById('statusCard'); card.style.display='block';
     const res = document.getElementById('result');
-    if(j.ok){ card.className='card ok'; res.textContent = '✅ فایل معتبر است — '+j.youtube_lines+' کوکی یوتیوب/گوگل پیدا شد. حالا مرحله ۴ را انجام دهید.'; }
-    else { card.className='card warn'; res.textContent = '❌ مشکل:\\n'+ (j.issues||[]).join('\\n'); }
+    if(j.ok){
+      card.className='card ok';
+      res.textContent = '✅ فایل معتبر — ' + j.youtube_lines + ' کوکی یوتیوب/گوگل پیدا شد. حالا قدم ۴ را انجام دهید.';
+      document.getElementById('s3').classList.add('active');
+      document.getElementById('s4').classList.add('active');
+      document.getElementById('s4').scrollIntoView({behavior:'smooth'});
+    } else {
+      card.className='card warn';
+      res.textContent = '❌ مشکل:\n' + (j.issues||[]).join('\n');
+      document.getElementById('s3').classList.add('active');
+    }
   }catch(e){ alert('خطا در آپلود: '+e); }
-  finally{ if(btn) btn.style.opacity=1; }
 }
 async function copyContent(){
   try{
     const r = await fetch('/content'); const t = await r.text();
-    if(!t){ alert('هنوز فایلی آپلود نشده است'); return; }
-    await navigator.clipboard.writeText(t); alert('کپی شد ✔ حالا در صفحه Secrets گیت‌هاب Paste کنید.');
+    if(!t || t.startsWith('{')){ alert('هنوز فایل معتبری آپلود نشده است'); return; }
+    await navigator.clipboard.writeText(t);
+    alert('کپی شد ✔ حالا در صفحه Secrets گیت‌هاب Paste کنید.');
+    document.getElementById('s4').classList.add('active');
   }catch(e){ alert('خطا: '+e); }
 }
 fetch('/status').then(r=>r.json()).then(j=>{
   const el = document.getElementById('serverStatus');
   el.innerHTML = j.uploaded
-    ? 'وضعیت سرور: فایل کوکی موجود است (آپلود: '+j.uploaded_at+') — '+j.lines+' خط'
+    ? 'وضعیت سرور: فایل کوکی موجود است (آپلود: ' + j.uploaded_at + ') — ' + j.lines + ' خط'
     : 'وضعیت سرور: هنوز فایلی آپلود نشده است.';
+  if(j.uploaded){
+    document.getElementById('s2').classList.add('active');
+    document.getElementById('s3').classList.add('active');
+  }
 }).catch(()=>{});
 </script>
 </body>
 </html>
+
 """
 
 
