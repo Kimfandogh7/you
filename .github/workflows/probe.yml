@@ -31,13 +31,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set +e
           if gh api "repos/$GITHUB_REPOSITORY/pages" >/dev/null 2>&1; then
-            gh api "repos/$GITHUB_REPOSITORY/pages" -X PUT -f "source[branch]=$GITHUB_REF_NAME" -f "source[path]=/docs" >/dev/null
-            echo "::notice::pages updated -> $GITHUB_REF_NAME /docs"
+            MODE=PUT
+            ERR=$(gh api "repos/$GITHUB_REPOSITORY/pages" -X PUT -f "source[branch]=$GITHUB_REF_NAME" -f "source[path]=/docs" 2>&1)
+            RC=$?
           else
-            gh api "repos/$GITHUB_REPOSITORY/pages" -X POST -f "source[branch]=$GITHUB_REF_NAME" -f "source[path]=/docs" >/dev/null
-            echo "::notice::pages created -> $GITHUB_REF_NAME /docs"
+            MODE=POST
+            ERR=$(gh api "repos/$GITHUB_REPOSITORY/pages" -X POST -f "source[branch]=$GITHUB_REF_NAME" -f "source[path]=/docs" 2>&1)
+            RC=$?
           fi
+          echo "::notice::pages $MODE rc=$RC :: $(printf '%s' "$ERR" | tr '\n' ' ' | cut -c1-400)"
+          exit 0
 
       - name: Set up Python
         uses: actions/setup-python@v5
