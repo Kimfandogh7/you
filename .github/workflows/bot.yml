@@ -51,7 +51,19 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Unit tests
-        run: pytest -q
+        run: |
+          set -o pipefail
+          pytest -q 2>&1 | tee pytest.out || TEST_CODE=$?
+          TEST_CODE=${TEST_CODE:-0}
+          if [ "$TEST_CODE" -ne 0 ]; then
+            echo "::group::pytest output"
+            cat pytest.out
+            echo "::endgroup::"
+            tail -n 40 pytest.out | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+          fi
+          exit "$TEST_CODE"
 
       - name: Check local Bot API build
         if: env.TELEGRAM_API_ID != ''
