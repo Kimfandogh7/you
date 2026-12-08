@@ -99,10 +99,19 @@ def clean_state():
     botmod.PENDING.clear()
     botmod.STOP_CHATS.clear()
     botmod.LOCKS.clear()
+    botmod.ACTIVE = None
     yield
     botmod.PENDING.clear()
     botmod.STOP_CHATS.clear()
     botmod.LOCKS.clear()
+    botmod.ACTIVE = None
+
+
+@pytest.fixture
+def state_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(botmod, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(botmod, "STATE_FILE", tmp_path / "state.json")
+    return tmp_path
 
 
 # ---------------------------------------------------------------------------
@@ -117,6 +126,26 @@ async def test_start_uses_reply_text():
     call = update.message.reply_text.await_args
     text = call.kwargs.get("text") or call.args[0]
     assert "لینک" in text
+
+
+async def test_start_includes_google_login_button():
+    update = make_update("/start")
+    await botmod.h_start(update, SimpleNamespace(bot=AsyncMock()))
+    markup = update.message.reply_text.await_args.kwargs.get("reply_markup")
+    assert markup is not None
+    urls = [b.url for row in markup.inline_keyboard for b in row if b.url]
+    assert botmod.VAULT_URL in urls
+    labels = [b.text for row in markup.inline_keyboard for b in row]
+    assert any("گوگل" in t for t in labels)
+
+
+async def test_login_command_opens_vault_page():
+    update = make_update("/login")
+    await botmod.h_login(update, SimpleNamespace(bot=AsyncMock()))
+    update.message.reply_text.assert_awaited_once()
+    markup = update.message.reply_text.await_args.kwargs.get("reply_markup")
+    urls = [b.url for row in markup.inline_keyboard for b in row if b.url]
+    assert botmod.VAULT_URL in urls
 
 
 async def test_stop_sets_flag():
@@ -445,3 +474,99 @@ def test_sanitize_strips_token():
         assert "SECRET" not in botmod.sanitize("err 12345:SECRET_TOKEN_VALUE here")
     finally:
         botmod.TOKEN = ""
+
+
+# ---------------------------------------------------------------------------
+# State persistence (resume across runner restarts)
+# ---------------------------------------------------------------------------
+
+
+def test_state_roundtrip(state_dir):
+    botmod.PENDING[(5, 9)] = {"url": "https://pl", "entries": [{"id": "a"}]}
+    botmod.ACTIVE = {"chat_id": 5, "url": "https://pl",
+                     "entries": [{"id": "a"}], "next": 2, "total": 3}
+    botmod.save_state()
+
+    botmod.PENDING.clear()
+    botmod.ACTIVE = None
+    data = botmod.load_state()
+
+    assert (5, 9) in botmod.PENDING
+    assert botmod.PENDING[(5, 9)]["url"] == "https://pl"
+    assert data["active"]["next"] == 2
+    assert data["active"]["total"] == 3
+
+
+def test_load_state_missing_file(state_dir):
+    data = botmod.load_state()
+    assert data == {}
+    assert not botmod.PENDING
+
+
+async def test_deliver_playlist_persists_progress(state_dir):
+    ctx = make_context()
+    status = FakeStatus()
+    entries = _flat_playlist_info()["entries"]
+    snapshots = []
+
+    async def fake_deliver(bot, chat_id, url, *, status=None, index=None, total=None, **kw):
+        snapshots.append(botmod.ACTIVE["next"] if botmod.ACTIVE else None)
+        return True
+
+    with patch.object(botmod, "deliver_video", side_effect=fake_deliver):
+        await botmod.deliver_playlist(ctx.bot, 111, "https://pl",
+                                      status=status, entries=entries)
+
+    # next-index advanced 0 -> 1 -> 2 and cleared when finished
+    assert snapshots == [0, 1, 2]
+    assert botmod.ACTIVE is None
+    data = botmod.load_state()
+    assert data["active"] is None
+
+
+async def test_deliver_playlist_resumes_from_start_index(state_dir):
+    ctx = make_context()
+    status = FakeStatus()
+    entries = _flat_playlist_info()["entries"]
+    called = []
+
+    async def fake_deliver(bot, chat_id, url, *, status=None, index=None, total=None, **kw):
+        called.append((url, index, total))
+        return True
+
+    with patch.object(botmod, "deliver_video", side_effect=fake_deliver):
+        await botmod.deliver_playlist(ctx.bot, 111, "https://pl",
+                                      status=status, entries=entries, start_index=2)
+
+    assert called == [("https://www.youtube.com/watch?v=ccc333", 3, 3)]
+
+
+async def test_deliver_playlist_stop_clears_active(state_dir):
+    ctx = make_context()
+    status = FakeStatus()
+    entries = _flat_playlist_info()["entries"]
+
+    async def fake_deliver(bot, chat_id, url, *, status=None, index=None, total=None, **kw):
+        botmod.STOP_CHATS.add(chat_id)
+        return True
+
+    with patch.object(botmod, "deliver_video", side_effect=fake_deliver):
+        await botmod.deliver_playlist(ctx.bot, 111, "https://pl",
+                                      status=status, entries=entries)
+
+    assert botmod.ACTIVE is None
+    assert botmod.load_state()["active"] is None
+
+
+async def test_card_save_persists_pending(state_dir):
+    update = make_update("https://www.youtube.com/playlist?list=PLtest")
+    ctx = make_context()
+    with patch.object(botmod.yt, "classify_url", return_value="playlist"), \
+         patch.object(botmod.yt, "extract", return_value=_flat_playlist_info()), \
+         patch.object(botmod.yt, "fetch_thumbnail", AsyncMock(return_value=b"pl")):
+        await botmod.h_text(update, ctx)
+    # card stored AND persisted
+    assert (111, 901) in botmod.PENDING
+    botmod.PENDING.clear()
+    botmod.load_state()
+    assert (111, 901) in botmod.PENDING

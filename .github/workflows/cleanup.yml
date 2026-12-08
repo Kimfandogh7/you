@@ -1,0 +1,35 @@
+name: Cleanup
+
+# Cancels in-progress Telegram Bot runs on other branches so the newest
+# branch's run can take the concurrency slot immediately.
+
+on:
+  push:
+    paths:
+      - 'trigger/cleanup.txt'
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  cancel-stale:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CURRENT_BRANCH: ${{ github.ref_name }}
+    steps:
+      - name: Cancel stale bot runs
+        run: |
+          echo "current branch: $CURRENT_BRANCH"
+          ids=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?status=in_progress&per_page=50" \
+            --jq '[.workflow_runs[] | select(.name == "Telegram Bot") | .id] | .[]' 2>/dev/null)
+          if [ -z "$ids" ]; then
+            echo "no stale runs"
+          fi
+          for id in $ids; do
+            echo "cancelling run $id"
+            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$id/cancel" \
+              && echo "cancelled $id" || echo "failed to cancel $id"
+          done

@@ -1,7 +1,7 @@
 name: Probe
 
-# One-shot extraction probe: validates YouTube access from the runner and
-# reports playlist/video info as annotations (readable after the job ends).
+# One-shot extraction probe: playlist info + per-strategy bot-check matrix,
+# reported as annotations (readable after the job ends).
 
 on:
   workflow_dispatch:
@@ -9,9 +9,13 @@ on:
       url:
         description: 'YouTube URL to probe'
         required: true
+  push:
+    paths:
+      - 'trigger/probe.txt'
 
 permissions:
   contents: read
+  pages: write
 
 jobs:
   probe:
@@ -22,6 +26,23 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Ensure GitHub Pages site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # GITHUB_TOKEN can never create a Pages site (needs administration:write,
+          # see actions/configure-pages#40) — repo owner must enable it once in
+          # Settings -> Pages. This step only reports the current state.
+          set +e
+          if gh api "repos/$GITHUB_REPOSITORY/pages" >/dev/null 2>&1; then
+            echo "::notice::pages: enabled"
+          else
+            echo "::notice::pages: not enabled (manual Settings -> Pages needed)"
+          fi
+          HDRS=$(curl -s -D - -o /tmp/vault_page.html --max-time 12 'https://excjgwqankjrhpuatndj.supabase.co/functions/v1/vault' | tr -d '\r' | grep -iE '^(HTTP/|content-type|content-security-policy)' | tr '\n' '|')
+          echo "::notice::vault hdrs: $HDRS first=$(head -c 40 /tmp/vault_page.html | tr '\n' ' ')"
+          exit 0
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -40,33 +61,34 @@ jobs:
       - name: Install Python dependencies
         run: pip install -r requirements.txt
 
+      - name: Prepare YouTube cookies
+        env:
+          YT_COOKIES: ${{ secrets.YT_COOKIES }}
+        run: |
+          CT=$(curl -s --max-time 12 -o /tmp/vault_page.html -w '%{content_type}' 'https://excjgwqankjrhpuatndj.supabase.co/functions/v1/vault')
+          echo "::notice::vault content-type=[$CT] first=$(head -c 60 /tmp/vault_page.html | tr '\n' ' ')"
+          mkdir -p "$HOME/yt"
+          if [ -n "$YT_COOKIES" ]; then
+            printf '%s' "$YT_COOKIES" > "$HOME/yt/cookies.txt"
+            echo "cookies loaded from secret ($(wc -l < "$HOME/yt/cookies.txt") lines)"
+          elif curl -sf --max-time 12 "https://excjgwqankjrhpuatndj.supabase.co/functions/v1/vault?r=content" -o "$HOME/yt/cookies.txt"; then
+            echo "cookies fetched from vault ($(wc -l < "$HOME/yt/cookies.txt") lines)"
+          else
+            rm -f "$HOME/yt/cookies.txt"
+            echo "no cookies yet — cookie-less strategies will be used"
+          fi
+          if [ -s "$HOME/yt/cookies.txt" ]; then
+            echo "YT_COOKIES_FILE=$HOME/yt/cookies.txt" >> "$GITHUB_ENV"
+          fi
+
       - name: Probe extraction
         run: |
-          python - <<'EOF' 2>&1 | tee probe.out
-          import os, logging
-          logging.basicConfig(level=logging.WARNING)
-          import yt_utils as yt
-
-          url = os.environ["PROBE_URL"]
-          try:
-              info = yt.extract(url, flat_playlist=True)
-              if info.get("_type") == "playlist":
-                  entries = [e for e in info.get("entries") or [] if e]
-                  print(f"::notice::PLAYLIST title={(info.get('title') or '?')[:60]!r} count={len(entries)}")
-                  for i, e in enumerate(entries[:7], 1):
-                      print(f"::notice::ENTRY {i}: {(e.get('title') or '?')[:70]}")
-                  if len(entries) > 7:
-                      print(f"::notice::... and {len(entries) - 7} more entries")
-              else:
-                  print(f"::notice::VIDEO title={(info.get('title') or '?')[:70]!r} id={info.get('id')}")
-                  fmts = info.get("formats") or []
-                  heights = sorted({f.get("height") for f in fmts if f.get("height")}, reverse=True)
-                  print(f"::notice::available heights: {heights[:8]}")
-                  print(f"::notice::duration={info.get('duration')}s webpage_url={info.get('webpage_url')}")
-          except Exception as e:
-              print(f"::error::PROBE FAILED: {type(e).__name__}: {str(e)[:300]}")
-              raise
-          EOF
+          if [ -z "$PROBE_URL" ]; then
+            PROBE_URL="$(cat trigger/probe.txt)"
+          fi
+          export PROBE_URL
+          echo "probing: $PROBE_URL"
+          python scripts/probe.py 2>&1 | tee probe.out
 
       - name: Report tail on failure
         if: failure()

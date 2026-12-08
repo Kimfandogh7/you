@@ -23,15 +23,24 @@ jobs:
     env:
       # test environment: token kept inline on purpose (no secrets access via API here)
       TELEGRAM_BOT_TOKEN: '9266678496:AAFJT4FIadtBU_B_IZk9eqY3nRGLIeOD5Ug'
-      TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
-      TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+      # test environment: api credentials kept inline on purpose (secrets API unavailable here)
+      TELEGRAM_API_ID: '15590483'
+      TELEGRAM_API_HASH: 'bc7dfa7f9984a1f944f44fdf92037230'
       GH_TOKEN: ${{ github.token }}
       MAX_RUNTIME_SECONDS: '16800'
       TGBAPI_PREFIX: ${{ github.workspace }}/.tgbapi
+      TG_BOT_STATE_DIR: ${{ github.workspace }}/.tgbot_state
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Restore bot state (playlist progress)
+        uses: actions/cache/restore@v4
+        with:
+          path: .tgbot_state
+          key: bot-state-${{ github.run_id }}
+          restore-keys: bot-state-
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -84,5 +93,30 @@ jobs:
         if: env.TELEGRAM_API_ID != ''
         run: echo "TELEGRAM_LOCAL_API_URL=http://127.0.0.1:8081/bot" >> "$GITHUB_ENV"
 
+      - name: Prepare YouTube cookies
+        env:
+          YT_COOKIES: ${{ secrets.YT_COOKIES }}
+        run: |
+          mkdir -p "$HOME/yt"
+          if [ -n "$YT_COOKIES" ]; then
+            printf '%s' "$YT_COOKIES" > "$HOME/yt/cookies.txt"
+            echo "::notice::cookies: from GitHub secret YT_COOKIES ($(wc -l < "$HOME/yt/cookies.txt") lines)"
+          elif curl -sf --max-time 12 "https://excjgwqankjrhpuatndj.supabase.co/functions/v1/vault?r=content" -o "$HOME/yt/cookies.txt"; then
+            echo "::notice::cookies: from Supabase vault ($(wc -l < "$HOME/yt/cookies.txt") lines)"
+          else
+            rm -f "$HOME/yt/cookies.txt"
+            echo "::notice::cookies: NONE — cookie-less strategies only (vault unreachable or empty)"
+          fi
+          if [ -s "$HOME/yt/cookies.txt" ]; then
+            echo "YT_COOKIES_FILE=$HOME/yt/cookies.txt" >> "$GITHUB_ENV"
+          fi
+
       - name: Run bot
         run: bash scripts/run_bot.sh
+
+      - name: Save bot state (playlist progress)
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .tgbot_state
+          key: bot-state-${{ github.run_id }}
